@@ -1,0 +1,15 @@
+# Backups manuais antigos (agora substituídos pelo Git)
+versoes/
+
+# Sistema operacional
+.DS_Store
+
+# Certificados / chaves locais temporárias
+*.key
+*.pem
+Certificado_Erva_Doce_Teste.cer
+
+# Logs e arquivos temporários
+*.log
+__pycache__/
+*.pyc
