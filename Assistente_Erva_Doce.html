@@ -800,7 +800,7 @@ function preferencesFor(s){
 }
 function recommend(s){
   if(!s.rows||s.need==='help')return [];
-  return s.rows.slice(s.offset||0,(s.offset||0)+guideLimit);
+  return s.rows.slice(0,guideLimit+(s.offset||0));
 }
 const tagReasons={plant:'origem vegetal indicada',animal:'fonte de origem animal indicada',gluten:'identificado como sem glúten',sugar:'identificado como sem açúcar',powder:'apresentação em pó',capsule:'apresentação em cápsulas'};
 // Busca no catálogo local, com acentos, plurais simples, nomes, marcas e descrições confirmadas.
@@ -1004,6 +1004,7 @@ const typeTerms={
 const commonTypes=['Biscoito','Chocolate','Granola','Aveia','Pão','Farinha','Pasta','Geleia','Barra','Wafer','Cookies','Leite','Adoçante','Chá','Óleo','Colágeno','Vitamina','Whey','Mel','Gengibre','Amendoim'];
 const flavors=['Chocolate','Morango','Baunilha','Coco','Banana','Limão','Uva','Caramelo','Frutas','Café','Menta','Abacaxi','Maracujá','Sem sabor'];
 const guideLimit=3;
+const guideMoreStep=12;
 const foodSections=['15','18','54','37','16','17','20','14','53','52','27','7','13','19'];
 function guideMatches(p,id){
   const name=' '+normalizeSearch(p.name)+' ';
@@ -1857,7 +1858,7 @@ function voiceIntent(transcript,s=state){
     if(q==='ver sugestoes agora')return {kind:'finish-guide'};
   }
   if((s.step===4||s.step===5)&&s.need!=='help'&&!s.loading){
-    if(s.step===5&&/^(ver mais|mais produtos|outras opcoes)$/.test(q)&&s.offset+guideLimit<s.rows.length)return {kind:'next-guide'};
+    if(s.step===5&&/^(ver mais|mostrar mais|mais produtos|outras opcoes)$/.test(q)&&(s.offset||0)+guideLimit<s.rows.length)return {kind:'next-guide'};
     const pref=voiceOrdinal(refine)<0&&voiceOptionMatch(refine,[['gluten','sem glúten'],['sugar','sem açúcar'],['capsule','em cápsulas'],['powder','em pó']]);
     if(pref){
       if((s.category==='supp')!==['capsule','powder'].includes(pref[0]))
@@ -1973,10 +1974,14 @@ function refineResults(text){
   advance({rows,offset:0,resumeAt:null,trail:[...state.trail,term]},5);
 }
 function changeGuidePage(delta){
-  const offset=state.offset+delta*guideLimit;
-  if(offset<0||offset>=state.rows.length)return;
-  state.offset=offset;
-  render(true);
+  const panel=screen.querySelector('.panel-scroll');
+  const scrollTop=panel?panel.scrollTop:0;
+  const next=delta>0?Math.min(Math.max(0,state.rows.length-guideLimit),(state.offset||0)+guideMoreStep):0;
+  if(next===(state.offset||0))return;
+  state.offset=next;
+  render(false);
+  const updated=screen.querySelector('.panel-scroll');
+  if(updated)updated.scrollTop=scrollTop;
   syncAssistant(5,5);
 }
 function applyVoiceIntent(intent,inputText=intent.query){
@@ -2294,16 +2299,17 @@ function render(focus=false){
         lead='Não encontrei itens com esses critérios. Volte uma etapa ou peça ajuda à equipe.';
       }else{
         title='Sugestões para você';
-        const end=state.offset+products.length;
-        lead=state.rows.length>guideLimit?'Mostrando '+(state.offset+1)+' a '+end+' de '+state.rows.length+' opções':end===1?'1 opção encontrada':end+' opções encontradas';
+        const end=products.length;
+        lead=state.rows.length>end?'Mostrando '+end+' de '+state.rows.length+' opções':end===1?'1 opção encontrada':end+' opções encontradas';
         content='<div class="results">'+products.map(p=>productCard(p)).join('')+'</div>';
         if(state.rows.length>guideLimit){
           const resume=Number.isInteger(state.resumeAt)?'<button class="search-chip" data-action="edit-guide" data-id="'+state.resumeAt+'">Continuar perguntas</button>':'';
           content=resume+'<form id="guideRefine" class="guide-refine"><label for="guideTerm">Filtrar resultados</label><input id="guideTerm" name="term" placeholder="Nome, sabor ou peso" maxlength="60" required><button class="primary">Filtrar</button><span id="guideMessage" role="status"></span></form>'+content;
         }
-        content+='<div class="search-suggestions">'+
-          (state.offset?'<button class="search-chip" data-action="prev-guide">Anteriores</button>':'')+
-          (end<state.rows.length?'<button class="search-chip" data-action="next-guide">Outras opções</button>':'')+'</div>';
+        if(end<state.rows.length){
+          const remaining=state.rows.length-end;
+          content+='<div class="search-suggestions"><button class="search-chip" data-action="next-guide">Mostrar mais '+Math.min(guideMoreStep,remaining)+'</button></div>';
+        }
         content+='<p class="hint">Confirme disponibilidade, ingredientes e alergênicos com a equipe.</p>';
       }
       actions='<button class="primary" data-action="new">Fazer uma nova escolha <span aria-hidden="true">↗</span></button>';

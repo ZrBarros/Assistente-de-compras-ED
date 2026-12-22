@@ -391,12 +391,18 @@ assert.equal(run('state.question.key'),'flavor');
 run('chooseGuide("pick-0")');
 assert.equal(run('state.rows.length'),52);
 assert.equal(run('visibleProducts().length'),3);
+const firstGuideId=run('visibleProducts()[0].id');
 assert.equal(run('visibleProducts()[0].saldo'),'positivo');
 assert.ok(run('visibleProducts().every(p=>p.erp&&p.name.includes("Chocolate"))'));
-run('changeGuidePage(1);back()');
+run('changeGuidePage(1)');
+assert.equal(run('visibleProducts().length'),15);
+assert.equal(run('visibleProducts()[0].id'),firstGuideId);
+assert.match(screen.innerHTML,/Mostrando 15 de 52 opções/);
+assert.match(screen.innerHTML,/Mostrar mais 12/);
+run('back()');
 assert.equal(run('state.question.key'),'flavor');
 run('reset()');
-console.log('PASS: guided answers filter all API pages, rank by balance and show three at a time');
+console.log('PASS: guided answers filter all API pages, rank by balance, start with 3 and append 12 more');
 
 run(`window.catalogoLoja.buscar=async ({secao})=>{
   const itens=secao==='15'?['Pasta de amendoim','Aveia integral','Macarrao integral','Farinha de arroz','Granola','Shampoo de aveia'].map((nome,i)=>({nome,secao,id:i+'-1'})):[];
