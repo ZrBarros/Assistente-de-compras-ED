@@ -20,11 +20,12 @@ function criarPlimPlim() {
   let mode = 'waiting';
   let level = 0;
   let speaking = false;
-  const pose = {tilt:0, smile:1, left:0 };
+  const pose = {tilt:0, smile:1, left:0, right:0 };
   // Recortes no espaço original de 1122 × 1402. Ombros ficam atrás das folhas.
-  let body, leftArm, legs;
+  let body, leftArm, rightArm, legs;
   function prepareLayers(){
     const left='M30 530 H206 L219 579 L249 688 L268 704 Q258 737 238 769 H62 Z';
+    const right='M804 866 L819 855 L830 849 L845 840 L860 833 L874 831 L925 831 L928 820 H1052 V976 H804 Z';
     const feet='M390 976 L514 1043 L629 982 L805 1320 H270 Z';
     function layer(path,remove=false){
       const sheet=document.createElement('canvas');
@@ -35,8 +36,23 @@ function criarPlimPlim() {
       c.fill(new Path2D(path));
       return sheet;
     }
-    leftArm=layer(left); legs=layer(feet);
-    body=layer(left+feet,true);
+    leftArm=layer(left); rightArm=layer(right); legs=layer(feet);
+    body=layer(left+right+feet,true);
+    // Extensão do ombro atrás da folha para evitar fresta ao girar o braço.
+    const rc=rightArm.getContext('2d');
+    const sg=rc.createLinearGradient(832,836,876,874);
+    sg.addColorStop(0,'#0f4904');
+    sg.addColorStop(.55,'#1c590c');
+    sg.addColorStop(1,'#266715');
+    rc.globalCompositeOperation='destination-over';
+    rc.strokeStyle=sg;
+    rc.lineWidth=68;
+    rc.lineCap='round';
+    rc.beginPath();
+    rc.moveTo(800,828);
+    rc.lineTo(870,862);
+    rc.stroke();
+    rc.globalCompositeOperation='source-over';
     // Reconstrói o fundo uma vez, a partir da folha dos dois lados do sorriso.
     const c=body.getContext('2d');
     const patch=c.getImageData(464,650,200,112);
@@ -100,7 +116,7 @@ function criarPlimPlim() {
     lid(473,559,55,65,.11,blink);
     lid(666,574,55,65,-.08,blink);
   }
-  function paint(blink,waveAngle){
+  function paint(blink,waveAngle,rightWave){
     ctx.clearRect(0,0,canvas.width,canvas.height);
     ctx.save();
     ctx.translate(119,35);
@@ -123,6 +139,11 @@ function criarPlimPlim() {
     ctx.translate(265,735);
     ctx.rotate(pose.left+waveAngle);
     ctx.drawImage(leftArm,-265,-735);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(832,835);
+    ctx.rotate(pose.right+rightWave);
+    ctx.drawImage(rightArm,-832,-835);
     ctx.restore();
     ctx.drawImage(body,0,0);
     face(blink);
@@ -159,17 +180,29 @@ function criarPlimPlim() {
     function approach(key,value,amount=follow) {
       pose[key] += (value-pose[key])*amount;
     }
-    approach('tilt',listening ? -.013-level*.005 : thinking ? .01 : found || chosen ? .008 : 0);
+    approach('tilt',listening ? -.013-level*.005 : thinking ? .01 : found || chosen ? .016 : mode === 'show' || mode === 'offers' ? .012 : 0);
     approach('left',waving ? -.04 : listening ? -.12 : -.18, reduced.matches ? 1 : 1-Math.exp(-delta*4));
+    const rightTarget = greeting ? -.42 : mode === 'show' ? -.54 : mode === 'offers' ? -.56 : found ? -.60 : chosen ? -.52 : mode === 'guidance' ? -.34 : listening ? -.12-level*.04 : thinking ? .04 : 0;
+    approach('right',rightTarget-level*.03, reduced.matches ? 1 : 1-Math.exp(-delta*5.2));
     const mouth = speaking ? Math.max(.08,talking) : listening || thinking || mode==='guidance' ? 0 : automaticSmile;
     const smileRate = speaking ? 16 : 4.5;
     approach('smile',mouth,reduced.matches ? 1 : 1-Math.exp(-delta*smileRate));
     level *= Math.exp(-delta*5);
     const greetingTime = idle && age>2 ? waveTime : age;
     const swing = waving ? .075*pulse(greetingTime,0,1.65)*Math.sin(greetingTime*8) : 0;
-    if (reduced.matches) paint(0,0);
+    const breath = Math.sin(time*2.1)*.022;
+    const rightCycle = (time * 0.55) % 4.5;
+    const showHint = (mode === 'show' || mode === 'offers') ? -.06*pulse(rightCycle,0,1.3)*Math.sin(rightCycle*5.8) : 0;
+    const rightPulse = greeting ? -.07*pulse(age,0,1.6)*Math.sin(age*6.2) :
+      found || chosen ? -.075*pulse(age,0,1.3)*Math.sin(age*7.2) :
+      mode === 'show' || mode === 'offers' ? -.065*pulse(age,0,1.25)*Math.sin(age*5.8) + showHint :
+      mode === 'guidance' ? -.04*pulse(age,0,1.5)*Math.sin(age*4.4) :
+      thinking ? Math.sin(time*3.2)*.018 :
+      waving ? -.055*pulse(greetingTime,0,1.65)*Math.sin(greetingTime*5.5) : 0;
+    const rightSwing = breath + rightPulse + (speaking ? Math.sin(time*6.4)*.045 : 0);
+    if (reduced.matches) paint(0,0,0);
     else {
-      paint(blink,swing);
+      paint(blink,swing,rightSwing);
       frame = requestAnimationFrame(draw);
     }
   }
