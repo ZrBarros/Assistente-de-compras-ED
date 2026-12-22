@@ -422,3 +422,39 @@ assert.equal(run('searchBudget("so os de ate vinte").value'),20);
 assert.equal(run('voiceIntent("só os de até vinte",{step:6,query:"aveia sem glúten"}).query'),'aveia sem glúten até vinte');
 assert.equal(run('voiceIntent("qual desses é mais barato",{step:6,query:"aveia"}).kind'),'cheapest');
 assert.equal(run('voiceIntent("tem em pacote menor",{step:6,query:"aveia"}).kind'),'smaller');
+console.log('PASS: budget extraction and cheapest/smaller intent parsing');
+
+// Guardrail against scanning all pages on broad structured queries + decimal package sizes
+run(`let scanCalls=0;
+window.catalogoLoja.buscar=async ({pagina})=>{
+  scanCalls++;
+  return {total:1200,precos_do_dia:true,data:storeDay.format(new Date()),itens:Array.from({length:96},(_,i)=>({
+    id:(pagina*100+i)+'-1',nome:'Produto '+i,unidade:'UN',preco:'15.00',tags:['gluten']
+  }))};
+};
+newChoice();advance({query:''},6);updateSearch('sem glúten')`);
+assert.equal(run('scanCalls'),5);
+assert.equal(run('structuredPartial'),true);
+assert.match(results.innerHTML,/primeiros 480 itens/);
+console.log('PASS: structured API scan is capped at 5 pages with honest partial notice');
+
+run(`const today=storeDay.format(new Date());
+catalogRows=[
+  {id:'1-1',name:'Aveia 1,5 kg',desc:'Aveia',unidade:'UN',preco:'28.00',priceDay:today,erp:true},
+  {id:'2-1',name:'Aveia 0,5 kg',desc:'Aveia',unidade:'UN',preco:'12.50',priceDay:today,erp:true},
+  {id:'3-1',name:'Aveia 800 g',desc:'Aveia',unidade:'UN',preco:'18.00',priceDay:today,erp:true}
+];
+structuredResults=null;
+state={...state,step:6,query:'aveia'};
+applyVoiceIntent(voiceIntent('qual desses é mais barato'))`);
+assert.match(results.innerHTML,/Menor preço entre as opções compatíveis: Aveia 0,5 kg/);
+run(`applyVoiceIntent(voiceIntent('tem em pacote menor'))`);
+assert.match(results.innerHTML,/Menor embalagem entre as opções compatíveis: Aveia 0,5 kg/);
+run(`catalogRows=[
+  {id:'1-1',name:'Óleo 500 ml',desc:'Óleo',unidade:'UN',preco:'25.00',priceDay:today,erp:true},
+  {id:'2-1',name:'Aveia 500 g',desc:'Aveia',unidade:'UN',preco:'12.00',priceDay:today,erp:true}
+];
+applyVoiceIntent(voiceIntent('tem em pacote menor'))`);
+assert.match(results.innerHTML,/Preciso de pelo menos duas opções comparáveis/);
+run('reset()');
+console.log('PASS: cheapest and smaller handle decimals and refuse incompatible units');

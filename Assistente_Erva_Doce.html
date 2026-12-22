@@ -851,7 +851,7 @@ function searchCatalog(query){
 
 let listRequest, detailRequest, searchTimeout;
 let catalogRows = [], catalogPage = 0, catalogTotal = 0, catalogError = '';
-let sections = [], draftList, structuredResults;
+let sections = [], draftList, structuredResults, structuredPartial = false;
 const pageSize = 12;
 const currency = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const storeDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Maceio'});
@@ -1242,6 +1242,7 @@ function clearCatalog(){
   cancelList();
   catalogRows=[];
   structuredResults=null;
+  structuredPartial=false;
   catalogPage=catalogTotal=0;
   catalogError='';
 }
@@ -1270,10 +1271,12 @@ function catalogTail(){
   if(catalogError)return '<p role="alert">'+escapeHtml(catalogError)+'</p><div class="search-suggestions"><button class="search-chip" data-action="retry">Tentar novamente</button><button class="search-chip" data-action="team">Falar com a equipe</button></div>';
   if(!catalogRows.length)return '<div class="search-empty" role="status"><strong>'+(state.step===7?'Nenhuma promoção encontrada.':'Nenhum produto encontrado.')+'</strong>'+
     spellingSuggestion()+
-    (state.section?'Tente procurar em todas as seções.':state.step===6?'Tente um nome mais curto ou confira o código.':'Confira outras opções com a equipe.')+'</div>'+
+    (structuredPartial?'Não encontrei nos primeiros 480 itens da consulta. Informe o nome do produto ou escolha uma seção.':
+      state.section?'Tente procurar em todas as seções.':state.step===6?'Tente um nome mais curto ou confira o código.':'Confira outras opções com a equipe.')+'</div>'+
     (state.section?'<button class="search-chip" data-action="all-sections">Ver todas as seções</button>':'')+(state.step===6?searchActions(0):'');
   const more=catalogPage*pageSize<catalogTotal?'<button class="search-chip" data-action="more">Ver mais</button>':'';
-  return more+'<p class="hint">Confirme preços, disponibilidade e composição com a equipe.</p>';
+  const partial=structuredPartial?'<p class="hint">Mostrando resultados dentro dos primeiros 480 itens da consulta. Informe o nome do produto ou escolha uma seção para refinar.</p>':'';
+  return more+partial+'<p class="hint">Confirme preços, disponibilidade e composição com a equipe.</p>';
 }
 function refreshList(keepPosition){
   const panel=screen.querySelector('#searchResults');
@@ -1337,13 +1340,15 @@ function requestCatalog({more=false,preview=false,openSingle=false}={}){
         const filters=criteria.filters;
         const keyword=criteria.terms.replace(/^(?:so|somente|apenas)\s+/,'').trim();
         const candidates=[];
+        const maxScanPages=5;
         let batch=1;
         let data;
         do{
           data=await api.buscar({secao:state.section,q:keyword,pagina:batch++,limite:96},request.signal);
           if(request.signal.aborted)return;
           candidates.push(...data.itens);
-        }while(data.itens.length && candidates.length<data.total);
+        }while(data.itens.length && candidates.length<data.total && batch<=maxScanPages);
+        structuredPartial=candidates.length<data.total;
         const matches=candidates.filter(item=>{
           const product=adaptItem(item,data);
           return filters.every(({kind,id})=>{
@@ -1998,18 +2003,22 @@ function applyVoiceIntent(intent,inputText=intent.query){
     case 'open':openProduct(intent.id,null);return 'Aqui estão os detalhes de '+intent.label+'.';
     case 'cheapest':
     case 'smaller':{
-      const rows=visibleProducts();
+      const rows=state.step===6 && structuredResults?.itens?.length
+        ? structuredResults.itens.map(item=>adaptItem(item,structuredResults))
+        : state.step===5 && state.rows?.length ? state.rows : visibleProducts();
       const sizes={mg:.001,g:1,kg:1000,ml:1,l:1000};
       const ranked=rows.map(p=>{
-        const size=normalizeSearch(p.name).match(/(?:^| )(\d+)\s*(kg|mg|g|ml|l)(?: |$)/);
+        const size=String(p.name).toLowerCase().match(/(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|l)(?:$|[\s),.;])/);
+        const amount=size?Number(size[1].replace(',','.')):0;
         return intent.kind==='cheapest'?{p,value:guidePrice(p),unit:p.unidade}:
-          {p,value:size?Number(size[1])*sizes[size[2]]:0,unit:size&&(/^(ml|l)$/.test(size[2])?'volume':'massa')};
+          {p,value:amount*sizes[size?.[2]]||0,unit:size&&(/^(ml|l)$/.test(size[2])?'volume':'massa')};
       }).filter(row=>row.value>0&&row.unit).sort((a,b)=>a.value-b.value);
       const comparable=ranked.length>=2&&ranked.every(row=>row.unit===ranked[0].unit);
+      const label=intent.kind==='cheapest'?'Menor preço entre as opções compatíveis: ':'Menor embalagem entre as opções compatíveis: ';
       updateTextPanel('<div class="search-empty" role="status"><strong>'+(comparable?
-        (intent.kind==='cheapest'?'Menor preço entre os itens exibidos: ':'Menor embalagem entre os itens exibidos: ')+escapeHtml(ranked[0].p.name):
-        'Preciso de pelo menos duas opções comparáveis na lista exibida.')+'</strong></div>');
-      return comparable?'Encontrei uma opção na lista exibida.':'As opções da lista não permitem uma comparação.';
+        label+escapeHtml(ranked[0].p.name):
+        'Preciso de pelo menos duas opções comparáveis na lista carregada.')+'</strong></div>');
+      return comparable?'Encontrei uma opção compatível na lista carregada.':'As opções da lista não permitem uma comparação.';
     }
     case 'search':{
       const openSingle=Boolean(intent.locate||intent.details);
